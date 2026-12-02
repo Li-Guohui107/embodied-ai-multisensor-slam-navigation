@@ -124,6 +124,8 @@ python -m pytest -q
 python -m pytest -q
 ```
 
+`.github/workflows/tests.yml` 在每次推送和拉取请求上，用 Python 3.11 运行同一条测试。
+
 ## 场景
 
 参数在 `config/default.json`，世界几何写在 `src/embodied_slam/world.py`。
@@ -209,7 +211,8 @@ python -m pytest -q
 │   ├── serve_ui.py                 本机导航台
 │   ├── run_demo.py
 │   └── run_ablation.py
-└── tests/
+├── tests/
+└── .github/workflows/tests.yml
 ```
 
 阅读顺序可以顺着 `docs/01_system_overview.md` 到 `docs/06_experiments_and_metrics.md`，课程路线在 `docs/课程学习路线.md`。
