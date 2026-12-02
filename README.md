@@ -118,7 +118,11 @@ python -m pytest -q
 
 `run_ablation.py` 用种子 11 比较「EKF 融合」和「只积分里程计」，写出 `results/ablation.png` 和 `results/ablation_metrics.json`。
 
-推送到 GitHub 后，`.github/workflows/tests.yml` 会在 Python 3.11 上运行 `pytest`。
+测试：
+
+```bash
+python -m pytest -q
+```
 
 ## 场景
 
@@ -205,8 +209,7 @@ python -m pytest -q
 │   ├── serve_ui.py                 本机导航台
 │   ├── run_demo.py
 │   └── run_ablation.py
-├── tests/
-└── .github/workflows/tests.yml
+└── tests/
 ```
 
 阅读顺序可以顺着 `docs/01_system_overview.md` 到 `docs/06_experiments_and_metrics.md`，课程路线在 `docs/课程学习路线.md`。
