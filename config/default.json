@@ -1,0 +1,8 @@
+{
+  "seed": 7, "dt": 0.15, "max_steps": 500,
+  "start": [1.2, 1.2, 0.0], "goal": [17.2, 15.8],
+  "world_size": [20.0, 18.0], "grid_resolution": 0.25,
+  "lidar_range": 6.5, "lidar_beams": 48,
+  "landmark_range": 8.0, "landmark_fov_deg": 150,
+  "robot_radius": 0.28
+}

@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>多传感器导航台</title>
+<style>
+  :root {
+    --bg: #101218;
+    --panel: #181b22;
+    --line: #2c313c;
+    --text: #e7e9ee;
+    --muted: #9aa3b2;
+    --faint: #6d7686;
+    --amber: #e2a15a;
+    --amber-ink: #2a1c0c;
+    --cyan: #79d0e6;
+    --green: #7dcea0;
+    --red: #e07a72;
+    --paper: #0c0e13;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 "Segoe UI", "Microsoft YaHei", sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 14px 18px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: 0.01em; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; max-width: 70ch; }
+  main {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+  .stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    background: var(--paper);
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  .banner {
+    position: absolute;
+    left: 16px;
+    top: 14px;
+    display: flex;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .tag {
+    background: rgba(16, 18, 24, 0.88);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .tag strong { color: var(--text); font-weight: 600; }
+  .tag.ok { color: var(--green); border-color: #2f5a45; }
+  .hint { display: none; }
+  aside {
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    overflow: auto;
+    padding: 14px 14px 24px;
+  }
+  h2 {
+    margin: 16px 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  aside h2:first-child { margin-top: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button, .seg label {
+    font: inherit;
+    color: var(--text);
+    background: #22262f;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 10px;
+    cursor: pointer;
+  }
+  button:hover { border-color: #4a5160; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.primary { background: var(--amber); color: var(--amber-ink); border-color: var(--amber); font-weight: 600; }
+  button.ghost { background: transparent; }
+  .seg { display: flex; gap: 6px; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label { user-select: none; }
+  .seg input:checked + span, .seg label:has(input:checked) {
+    background: #2a241c;
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+  .pad {
+    display: grid;
+    grid-template-columns: 64px 64px 64px;
+    grid-template-rows: 40px 40px 40px;
+    gap: 6px;
+    justify-content: start;
+    margin-top: 8px;
+  }
+  .pad button { padding: 0; }
+  .pad .up { grid-column: 2; grid-row: 1; }
+  .pad .left { grid-column: 1; grid-row: 2; }
+  .pad .down { grid-column: 2; grid-row: 3; }
+  .pad .right { grid-column: 3; grid-row: 2; }
+  label.field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; margin-top: 8px; }
+  input[type="number"] {
+    font: inherit;
+    color: var(--text);
+    background: #101218;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 8px;
+    width: 100%;
+  }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+  .checks label { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; }
+  .metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .metric {
+    background: #12151b;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .metric b {
+    display: block;
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .metric span { color: var(--faint); font-size: 11px; }
+  .metric.wide { grid-column: 1 / -1; }
+  .err { color: var(--red); font-size: 12px; min-height: 1.2em; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; grid-template-rows: minmax(360px, 55vh) auto; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>多传感器导航台</h1>
+  <p>播放、单步，或点地图改目标。手动模式下用方向键、WASD，或按住「前 / 后 / 左 / 右」开车。空格键播放或暂停。估计、建图和规划跑在本机 Python 仿真里。</p>
+</header>
+<main>
+  <div class="stage">
+    <canvas id="map"></canvas>
+    <div class="banner">
+      <div class="tag" id="status"><strong>就绪</strong></div>
+      <div class="tag" id="modeTag">自主</div>
+    </div>
+    <div class="hint" id="hint">点击地图设置目标。空格键播放或暂停。手动模式下用 WASD 或方向键驾驶。</div>
+  </div>
+  <aside>
+    <h2>运行</h2>
+    <div class="row">
+      <button class="primary" id="play" type="button">播放</button>
+      <button id="pause" type="button">暂停</button>
+      <button id="once" type="button">单步</button>
+      <button class="ghost" id="reset" type="button">重置</button>
+    </div>
+    <h2>速度</h2>
+    <div class="seg" id="speed">
+      <label><input type="radio" name="speed" value="1" checked /><span>1×</span></label>
+      <label><input type="radio" name="speed" value="2" /><span>2×</span></label>
+      <label><input type="radio" name="speed" value="4" /><span>4×</span></label>
+      <label><input type="radio" name="speed" value="0" /><span>最快</span></label>
+    </div>
+    <h2>模式</h2>
+    <div class="seg" id="modes">
+      <label><input type="radio" name="mode" value="auto" checked /><span>自主导航</span></label>
+      <label><input type="radio" name="mode" value="manual" /><span>手动驾驶</span></label>
+    </div>
+    <div class="pad" id="pad">
+      <button class="up" type="button" data-v="0.55" data-w="0">前</button>
+      <button class="left" type="button" data-v="0.2" data-w="0.9">左</button>
+      <button class="down" type="button" data-v="-0.3" data-w="0">后</button>
+      <button class="right" type="button" data-v="0.2" data-w="-0.9">右</button>
+    </div>
+    <h2>估计与世界</h2>
+    <div class="checks">
+      <label><input type="checkbox" id="ekf" checked /> EKF 融合</label>
+      <label><input type="checkbox" id="showLidar" checked /> 激光</label>
+      <label><input type="checkbox" id="showGrid" checked /> 栅格</label>
+      <label><input type="checkbox" id="showTrail" checked /> 轨迹</label>
+      <label><input type="checkbox" id="showPath" checked /> 规划路径</label>
+      <label><input type="checkbox" id="showMarks" checked /> 地标</label>
+    </div>
+    <label class="field">种子（重置后生效）
+      <input id="seed" type="number" min="0" max="99999" value="7" />
+    </label>
+    <h2>当前</h2>
+    <div class="metrics">
+      <div class="metric"><b id="mStep">0</b><span>步</span></div>
+      <div class="metric"><b id="mTime">0.0 s</b><span>仿真时间</span></div>
+      <div class="metric"><b id="mDist">—</b><span>距目标 (m)</span></div>
+      <div class="metric"><b id="mErr">—</b><span>定位误差 (m)</span></div>
+      <div class="metric wide"><b id="mPose">—</b><span>真值 x, y, yaw</span></div>
+      <div class="metric wide"><b id="mCmd">v 0 · ω 0</b><span>速度指令 · 占据格 <span id="mOcc">0</span></span></div>
+    </div>
+    <p class="err" id="error"></p>
+  </aside>
+</main>
+<script>
+const canvas = document.getElementById("map");
+const ctx = canvas.getContext("2d");
+const keys = new Set();
+const stick = { v: 0, w: 0 };
+const trails = { truth: [], est: [] };
+let spec = null;
+let frame = null;
+let playing = false;
+let pinned = false;
+let holdDrive = false;
+let busy = false;
+let loopOn = false;
+let dpr = 1;
+let view = { originX: 28, originY: 28, scale: 20, w: 800, h: 600 };
+let pending = null;
+
+const ui = {
+  status: document.getElementById("status"),
+  modeTag: document.getElementById("modeTag"),
+  play: document.getElementById("play"),
+  pause: document.getElementById("pause"),
+  once: document.getElementById("once"),
+  error: document.getElementById("error"),
+};
+
+function mode() {
+  return document.querySelector('input[name="mode"]:checked').value;
+}
+function speed() {
+  return Number(document.querySelector('input[name="speed"]:checked').value);
+}
+function useEkf() {
+  return document.getElementById("ekf").checked;
+}
+function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function driveCommand() {
+  let v = 0;
+  let w = 0;
+  if (keys.has("w") || keys.has("arrowup")) v += 0.55;
+  if (keys.has("s") || keys.has("arrowdown")) v -= 0.3;
+  if (keys.has("a") || keys.has("arrowleft")) w += 0.9;
+  if (keys.has("d") || keys.has("arrowright")) w -= 0.9;
+  if (v === 0 && w === 0) {
+    v = stick.v;
+    w = stick.w;
+  }
+  return { v, w };
+}
+function command() {
+  if (mode() !== "manual") return null;
+  if (pending) {
+    const cmd = pending;
+    pending = null;
+    return cmd;
+  }
+  return driveCommand();
+}
+
+function remember(next) {
+  frame = next;
+  if (next.step === 0) {
+    trails.truth = [];
+    trails.est = [];
+  }
+  const last = trails.truth[trails.truth.length - 1];
+  const pose = next.true;
+  if (!last || last[0] !== pose[0] || last[1] !== pose[1]) {
+    trails.truth.push([pose[0], pose[1]]);
+    trails.est.push([next.est[0], next.est[1]]);
+    if (trails.truth.length > 4000) {
+      trails.truth.shift();
+      trails.est.shift();
+    }
+  }
+  paintReadout();
+  draw();
+}
+
+function paintReadout() {
+  if (!frame) return;
+  document.getElementById("mStep").textContent = String(frame.step);
+  document.getElementById("mTime").textContent = frame.t.toFixed(1) + " s";
+  document.getElementById("mDist").textContent = frame.goal_distance.toFixed(2);
+  document.getElementById("mErr").textContent = frame.error.toFixed(2);
+  const p = frame.true;
+  document.getElementById("mPose").textContent = p[0].toFixed(2) + ", " + p[1].toFixed(2) + ", " + p[2].toFixed(2);
+  document.getElementById("mCmd").textContent = "v " + frame.v.toFixed(2) + " · ω " + frame.w.toFixed(2);
+  document.getElementById("mOcc").textContent = String(frame.occupied);
+  ui.modeTag.textContent = frame.mode === "manual" ? "手动" : "自主";
+  if (frame.reached && frame.mode === "auto") {
+    ui.status.innerHTML = "<strong>已到达目标</strong>";
+    ui.status.className = "tag ok";
+  } else if (playing) {
+    ui.status.innerHTML = "<strong>运行中</strong>";
+    ui.status.className = "tag";
+  } else {
+    ui.status.innerHTML = "<strong>已暂停</strong>";
+    ui.status.className = "tag";
+  }
+}
+
+function decodeGrid(b64, count) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(count);
+  for (let i = 0; i < count; i++) bytes[i] = bin.charCodeAt(i);
+  return new Int8Array(bytes.buffer);
+}
+
+function resize() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  view.w = rect.width;
+  view.h = rect.height;
+  if (spec) {
+    const pad = 28;
+    view.scale = Math.min((rect.width - pad * 2) / spec.width, (rect.height - pad * 2) / spec.height);
+    view.originX = (rect.width - spec.width * view.scale) / 2;
+    view.originY = (rect.height - spec.height * view.scale) / 2;
+  }
+  draw();
+}
+
+function X(x) { return view.originX + x * view.scale; }
+function Y(y) { return view.originY + (spec.height - y) * view.scale; }
+
+function draw() {
+  if (!spec || !frame) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, view.w, view.h);
+  ctx.fillStyle = "#0c0e13";
+  ctx.fillRect(0, 0, view.w, view.h);
+
+  const x0 = X(0);
+  const y0 = Y(spec.height);
+  const mw = spec.width * view.scale;
+  const mh = spec.height * view.scale;
+  ctx.fillStyle = "#141820";
+  ctx.fillRect(x0, y0, mw, mh);
+  ctx.strokeStyle = "#3a4252";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0, y0, mw, mh);
+
+  if (document.getElementById("showGrid").checked && frame.grid) {
+    const cols = spec.cols;
+    const rows = spec.rows;
+    const vals = decodeGrid(frame.grid, rows * cols);
+    const img = ctx.createImageData(cols, rows);
+    const pix = img.data;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const val = vals[r * cols + c];
+        const py = (rows - 1 - r) * cols + c;
+        const o = py * 4;
+        if (val >= 22) {
+          pix[o] = 224; pix[o + 1] = 122; pix[o + 2] = 61; pix[o + 3] = 210;
+        } else if (val <= -11) {
+          pix[o] = 80; pix[o + 1] = 130; pix[o + 2] = 150; pix[o + 3] = 55;
+        }
+      }
+    }
+    const off = document.createElement("canvas");
+    off.width = cols;
+    off.height = rows;
+    off.getContext("2d").putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(off, x0, y0, mw, mh);
+  }
+
+  ctx.strokeStyle = "#2a3140";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let g = 0; g <= spec.width; g += 2) {
+    ctx.moveTo(X(g), Y(0));
+    ctx.lineTo(X(g), Y(spec.height));
+  }
+  for (let g = 0; g <= spec.height; g += 2) {
+    ctx.moveTo(X(0), Y(g));
+    ctx.lineTo(X(spec.width), Y(g));
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = "#3c4454";
+  ctx.strokeStyle = "#9aa3b2";
+  ctx.lineWidth = 1;
+  for (const wall of spec.walls) {
+    const wx = X(wall[0]);
+    const wy = Y(wall[3]);
+    ctx.fillRect(wx, wy, (wall[2] - wall[0]) * view.scale, (wall[3] - wall[1]) * view.scale);
+    ctx.strokeRect(wx, wy, (wall[2] - wall[0]) * view.scale, (wall[3] - wall[1]) * view.scale);
+  }
+
+  if (document.getElementById("showPath").checked && frame.path && frame.path.length > 1) {
+    ctx.beginPath();
+    frame.path.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))));
+    ctx.strokeStyle = "#e2a15a";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  if (document.getElementById("showTrail").checked) {
+    strokeTrail(trails.truth, "#e7e9ee", 2);
+    strokeTrail(trails.est, "#79d0e6", 1.5, [4, 3]);
+  }
+
+  if (document.getElementById("showLidar").checked && frame.lidar && frame.lidar.length) {
+    const pose = frame.true;
+    ctx.strokeStyle = "rgba(154, 163, 178, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const n = frame.lidar.length;
+    for (let i = 0; i < n; i++) {
+      const a = pose[2] - Math.PI + (i * 2 * Math.PI) / n;
+      const r = frame.lidar[i];
+      ctx.moveTo(X(pose[0]), Y(pose[1]));
+      ctx.lineTo(X(pose[0] + r * Math.cos(a)), Y(pose[1] + r * Math.sin(a)));
+    }
+    ctx.stroke();
+  }
+
+  if (document.getElementById("showMarks").checked) {
+    ctx.fillStyle = "#e2c56a";
+    for (const lm of spec.landmarks) {
+      const x = X(lm[0]);
+      const y = Y(lm[1]);
+      ctx.beginPath();
+      ctx.moveTo(x, y - 5);
+      ctx.lineTo(x + 5, y);
+      ctx.lineTo(x, y + 5);
+      ctx.lineTo(x - 5, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  for (const ob of frame.obstacles) {
+    ctx.beginPath();
+    ctx.arc(X(ob[0]), Y(ob[1]), ob[2] * view.scale, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(224, 122, 114, 0.35)";
+    ctx.fill();
+    ctx.strokeStyle = "#e07a72";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  const goal = frame.goal;
+  ctx.beginPath();
+  ctx.arc(X(goal[0]), Y(goal[1]), spec.goal_radius * view.scale, 0, Math.PI * 2);
+  ctx.strokeStyle = "#7dcea0";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(X(goal[0]), Y(goal[1]), 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#7dcea0";
+  ctx.fill();
+
+  drawRobot(frame.est, "#79d0e6", false);
+  drawRobot(frame.true, "#e2a15a", true);
+
+  ctx.fillStyle = "#9aa3b2";
+  ctx.font = "12px Segoe UI, Microsoft YaHei, sans-serif";
+  ctx.fillText("0", X(0) - 12, Y(0) + 14);
+  ctx.fillText(spec.width + " m", X(spec.width) - 28, Y(0) + 14);
+  ctx.fillText(spec.height + " m", X(0) + 4, Y(spec.height) + 14);
+  ctx.strokeStyle = "#e7e9ee";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(X(1), Y(1));
+  ctx.lineTo(X(6), Y(1));
+  ctx.stroke();
+  ctx.fillStyle = "#e7e9ee";
+  ctx.fillText("5 m", X(1), Y(1) - 6);
+}
+
+function strokeTrail(points, color, width, dash) {
+  if (points.length < 2) return;
+  ctx.beginPath();
+  points.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.setLineDash(dash || []);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawRobot(pose, color, filled) {
+  const r = spec.robot_radius * view.scale;
+  ctx.save();
+  ctx.translate(X(pose[0]), Y(pose[1]));
+  ctx.rotate(-pose[2]);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(r + 2, 0);
+  ctx.lineTo(-r * 0.7, r * 0.7);
+  ctx.lineTo(-r * 0.7, -r * 0.7);
+  ctx.closePath();
+  if (filled) {
+    ctx.fillStyle = color;
+    ctx.fill();
+  } else {
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+async function doStep() {
+  if (busy) return null;
+  busy = true;
+  try {
+    const next = await api("/api/step", { command: command() });
+    ui.error.textContent = "";
+    remember(next);
+    return next;
+  } catch (err) {
+    ui.error.textContent = "仿真服务没有响应。在项目目录运行 python scripts/serve_ui.py";
+    playing = false;
+    return null;
+  } finally {
+    busy = false;
+  }
+}
+
+async function loop() {
+  if (loopOn) return;
+  loopOn = true;
+  while (playing) {
+    const t0 = performance.now();
+    const next = await doStep();
+    if (!playing || !next) break;
+    if (next.reached && mode() === "auto") {
+      playing = false;
+      pinned = false;
+      paintReadout();
+      break;
+    }
+    if (mode() === "manual" && !pinned && !holdDrive && keys.size === 0 && stick.v === 0 && stick.w === 0 && !pending) {
+      playing = false;
+      break;
+    }
+    const budget = speed() === 0 ? 0 : 150 / speed();
+    const wait = budget - (performance.now() - t0);
+    if (wait > 8 && playing) await sleep(wait);
+  }
+  loopOn = false;
+  paintReadout();
+}
+
+document.getElementById("play").onclick = () => {
+  pinned = true;
+  playing = true;
+  paintReadout();
+  loop();
+};
+document.getElementById("pause").onclick = () => { pinned = false; playing = false; holdDrive = false; };
+document.getElementById("once").onclick = () => { playing = false; doStep(); };
+document.getElementById("reset").onclick = async () => {
+  playing = false;
+  try {
+    const data = await api("/api/reset", {
+      seed: Number(document.getElementById("seed").value || 7),
+      use_ekf: useEkf(),
+      mode: mode(),
+      goal: frame ? frame.goal : null,
+    });
+    spec = data;
+    remember(data.frame);
+    ui.error.textContent = "";
+  } catch (err) {
+    ui.error.textContent = err.message;
+  }
+};
+
+document.getElementById("ekf").onchange = async () => {
+  try { remember(await api("/api/config", { use_ekf: useEkf() })); }
+  catch (err) { ui.error.textContent = err.message; }
+};
+document.querySelectorAll('input[name="mode"]').forEach((input) => {
+  input.onchange = async () => {
+    try { remember(await api("/api/config", { mode: mode() })); }
+    catch (err) { ui.error.textContent = err.message; }
+  };
+});
+["showLidar", "showGrid", "showTrail", "showPath", "showMarks"].forEach((id) => {
+  document.getElementById(id).onchange = draw;
+});
+
+document.querySelectorAll("#pad button").forEach((button) => {
+  const hold = async (ev) => {
+    ev.preventDefault();
+    const cmd = { v: Number(button.dataset.v), w: Number(button.dataset.w) };
+    stick.v = cmd.v;
+    stick.w = cmd.w;
+    pending = cmd;
+    holdDrive = true;
+    if (mode() !== "manual") {
+      document.querySelector('input[name="mode"][value="manual"]').checked = true;
+      try { remember(await api("/api/config", { mode: "manual" })); }
+      catch (err) { ui.error.textContent = err.message; }
+    }
+    if (!playing) {
+      playing = true;
+      paintReadout();
+      loop();
+    }
+  };
+  const release = () => { stick.v = 0; stick.w = 0; holdDrive = false; };
+  button.addEventListener("pointerdown", hold);
+  button.addEventListener("pointerup", release);
+  button.addEventListener("pointerleave", release);
+  button.addEventListener("pointercancel", release);
+});
+
+window.addEventListener("keydown", (ev) => {
+  const key = ev.key.toLowerCase();
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) ev.preventDefault();
+  if (key === " ") {
+    playing = !playing;
+    pinned = playing;
+    paintReadout();
+    if (playing) loop();
+    return;
+  }
+  keys.add(key);
+  if (mode() === "manual" && ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+    pending = driveCommand();
+    if (!playing) {
+      playing = true;
+      paintReadout();
+      loop();
+    }
+  }
+});
+window.addEventListener("keyup", (ev) => keys.delete(ev.key.toLowerCase()));
+
+canvas.addEventListener("click", async (ev) => {
+  if (!spec) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = (ev.clientX - rect.left - view.originX) / view.scale;
+  const y = spec.height - (ev.clientY - rect.top - view.originY) / view.scale;
+  if (x < 0 || y < 0 || x > spec.width || y > spec.height) return;
+  try {
+    remember(await api("/api/goal", { x, y }));
+    ui.error.textContent = "";
+  } catch (err) {
+    ui.error.textContent = err.message;
+  }
+});
+
+window.addEventListener("resize", resize);
+
+(async function boot() {
+  try {
+    const data = await api("/api/state");
+    spec = data;
+    resize();
+    remember(data.frame);
+  } catch (err) {
+    ui.error.textContent = "打不开仿真。在项目目录运行 python scripts/serve_ui.py";
+  }
+})();
+</script>
+</body>
+</html>

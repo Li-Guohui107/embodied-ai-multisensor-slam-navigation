@@ -1,0 +1,12 @@
+{
+  "seed": 7,
+  "steps": 273,
+  "goal_reached": true,
+  "final_goal_distance": 0.5499388064933461,
+  "position_rmse_m": 0.5156655804477747,
+  "trajectory_length_m": 22.904999999999994,
+  "mapping_occupied_cells": 216,
+  "mapping_total_cells": 5760,
+  "mapping_coverage_fraction": 0.6555555555555556,
+  "landmark_count": 8
+}
